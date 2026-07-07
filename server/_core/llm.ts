@@ -452,3 +452,61 @@ export async function listLLMModels(): Promise<ModelsResponse> {
 
   return (await response.json()) as ModelsResponse;
 }
+
+export interface DistilledWorkflow {
+  name: string;
+  description?: string;
+  graph: Record<string, unknown>;
+  steps: Array<{
+    title: string;
+    description?: string;
+    action: string;
+    parameters?: Record<string, unknown>;
+  }>;
+}
+
+export async function callLLM(logContent: string): Promise<DistilledWorkflow> {
+  const systemPrompt = `You are an expert at analyzing system logs and extracting workflow patterns.
+Your task is to analyze the provided logs and generate a structured workflow JSON that represents the sequence of actions and decisions.
+
+Return ONLY a valid JSON object with this exact structure:
+{
+  "name": "Workflow Name",
+  "description": "Brief description of what this workflow does",
+  "graph": {
+    "nodes": [{"id": "step_1", "label": "First Step"}, ...],
+    "edges": [{"from": "step_1", "to": "step_2"}, ...]
+  },
+  "steps": [
+    {
+      "title": "Step Title",
+      "description": "What this step does",
+      "action": "action_type",
+      "parameters": {"key": "value"}
+    }
+  ]
+}`;
+
+  const result = await invokeLLM({
+    messages: [
+      {
+        role: "system",
+        content: systemPrompt,
+      },
+      {
+        role: "user",
+        content: `Analyze these logs and extract the workflow:\n\n${logContent}`,
+      },
+    ],
+    responseFormat: { type: "json_object" },
+    model: "gpt-4o-mini",
+  });
+
+  const content = result.choices[0]?.message.content;
+  if (!content || typeof content !== "string") {
+    throw new Error("Invalid LLM response");
+  }
+
+  const parsed = JSON.parse(content);
+  return parsed as DistilledWorkflow;
+}
